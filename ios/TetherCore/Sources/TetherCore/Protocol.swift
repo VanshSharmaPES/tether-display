@@ -228,6 +228,13 @@ extension Array where Element == UInt8 {
     }
 }
 
+/// Duration between two timestamps, clamped at 0 (never traps on underflow).
+/// Host and iPad clocks are only synced to within a fraction of a millisecond,
+/// so a short stage measured across the two can come out slightly negative.
+public func span(from start: UInt64, to end: UInt64) -> UInt64 {
+    end > start ? end - start : 0
+}
+
 /// Monotonic microseconds on this device.
 public func nowUs() -> UInt64 {
     DispatchTime.now().uptimeNanoseconds / 1000

@@ -72,6 +72,15 @@ final class ProtocolTests: XCTestCase {
         XCTAssertTrue(fails([0, 0, 0, 3, 16, 0, 0]), "truncated ping")
     }
 
+    func testSpanNeverUnderflows() {
+        XCTAssertEqual(span(from: 100, to: 250), 150)
+        XCTAssertEqual(span(from: 250, to: 100), 0, "clock-sync jitter must not wrap around")
+        XCTAssertEqual(span(from: .max, to: 0), 0)
+        var total: UInt64 = .max - 10
+        total += span(from: 5, to: 3) // used to be `3 &- 5` -> huge -> overflow trap
+        XCTAssertEqual(total, .max - 10)
+    }
+
     func testClockSyncPrefersLowestRtt() {
         var c = ClockSync()
         XCTAssertNil(c.offsetUs)

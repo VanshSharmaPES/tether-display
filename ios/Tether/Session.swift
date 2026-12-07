@@ -71,8 +71,8 @@ final class Session {
         pings += 1
         if pings < 20 || pings % 20 == 0 { conn.send(.ping(clientUs: nowUs())) }
         let now = nowUs()
-        if now - lastTick >= 1_000_000 {
-            report(seconds: Double(now - lastTick) / 1e6)
+        if span(from: lastTick, to: now) >= 1_000_000 {
+            report(seconds: Double(span(from: lastTick, to: now)) / 1e6)
             lastTick = now
         }
     }
@@ -106,13 +106,16 @@ final class Session {
             lock.lock()
             acc.frames += 1
             acc.bytes += data.count
-            acc.encode += encodedUs &- captureUs
-            acc.queue += sendUs &- encodedUs
-            acc.decode += decoded - recv
-            acc.display += shown - decoded
+            // span() never goes negative: clock-sync error (a fraction of a ms)
+            // can put "received" slightly before "sent" in iPad time, and an
+            // unsigned underflow used to crash the app (Swift traps on overflow).
+            acc.encode += span(from: captureUs, to: encodedUs)
+            acc.queue += span(from: encodedUs, to: sendUs)
+            acc.decode += span(from: recv, to: decoded)
+            acc.display += span(from: decoded, to: shown)
             if let send = clock.hostToClient(sendUs), let cap = clock.hostToClient(captureUs) {
-                acc.usb += recv &- send
-                let total = shown &- cap
+                acc.usb += span(from: send, to: recv)
+                let total = span(from: cap, to: shown)
                 acc.total += total
                 acc.totalMax = max(acc.totalMax, total)
             }
@@ -126,7 +129,7 @@ final class Session {
 
     private func requestKeyframe() {
         let now = nowUs()
-        guard now - lastKeyRequest > 250_000 else { return }
+        guard span(from: lastKeyRequest, to: now) > 250_000 else { return }
         lastKeyRequest = now
         conn.send(.keyframeRequest)
     }
