@@ -4,6 +4,7 @@ members = ["proto", "host", "recv"]
 
 [workspace.package]
 edition = "2021"
+license = "MIT"
 
 [profile.release]
 # Small, fast binaries; we care about RSS and CPU, not compile time.

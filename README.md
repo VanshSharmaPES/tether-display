@@ -36,3 +36,6 @@ scripts/with-clock.sh Virtual-tether scripts/measure.sh 20 --extend
 scripts/g2g-screenshot.sh                  # glass-to-glass via screenshots
 target/release/tether clock                # ms clock for the phone slow-motion test
 ```
+
+## License
+MIT (see `LICENSE`). `host/protocols/zkde-screencast-unstable-v1.xml` is from KDE's plasma-wayland-protocols (LGPL-2.1-or-later).
