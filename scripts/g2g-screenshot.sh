@@ -20,7 +20,7 @@ target/release/tether clock >/dev/null 2>&1 & c=$!
 sleep 1
 target/release/tether-recv --window 960x540 --sink "$sink" --seconds 12 2>"$dir/recv.log" & r=$!
 sleep 0.3
-target/release/tether --mirror "$out" 2>"$dir/host.log" & h=$!
+target/release/tether --connect 127.0.0.1:27183 --mirror "$out" 2>"$dir/host.log" & h=$!
 trap 'kill $c $h 2>/dev/null || true' EXIT
 sleep 1.5
 # Clock top-left, preview bottom-right, so the clock's copy inside the

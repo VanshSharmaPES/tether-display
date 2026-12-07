@@ -1,14 +1,17 @@
 //! tether: turn an iPad into a wired second screen for Fedora KDE.
 //!
-//! Phase 1: connects over plain TCP (to the Linux test receiver). Later phases
-//! connect to the iPad through usbmuxd instead; the session code is the same.
+//! Default transport: usbmuxd over the Lightning cable to the iPad app.
+//! `--connect HOST:PORT` uses plain TCP instead (the Linux test receiver).
+//! The session code is the same either way.
 
 mod clock;
+mod conn;
 mod display;
 mod pipeline;
 mod screencast;
 mod session;
 mod slot;
+mod usbmux;
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -20,6 +23,7 @@ use screencast::Target;
 const USAGE: &str = "\
 usage: tether [options]        stream to a client
        tether clock            millisecond clock window for glass-to-glass tests
+       tether probe [PORT]     list iPads on USB and test a connection (default port 27183)
 
 options:
   --extend               create a virtual monitor (default)
@@ -31,11 +35,15 @@ options:
   --encoder va|x264      VAAPI on the iGPU (default) or CPU fallback
   --rc vbr|cbr           rate control (default vbr: capped VBR, bitrate is the cap)
   --no-dmabuf            copy frames through system memory (debug/fallback)
-  --connect HOST:PORT    client address (default 127.0.0.1:27183)
+  --connect HOST:PORT    use plain TCP to a test receiver instead of the iPad (usbmux)
 ";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("probe") {
+        let port = args.get(1).and_then(|p| p.parse().ok()).unwrap_or(tether_proto::DEFAULT_PORT);
+        std::process::exit(probe(port));
+    }
     if args.first().map(String::as_str) == Some("clock") {
         if let Err(e) = clock::run() {
             eprintln!("error: {e}");
@@ -59,34 +67,111 @@ fn main() {
         std::process::exit(1);
     }
 
-    // Connect loop: one session per connection; wait and retry when the
-    // client isn't there. (Phase 5 replaces this with usbmux plug events.)
-    let mut waiting_logged = false;
+    match addr {
+        Some(addr) => tcp_loop(addr, &opts),
+        None => usb_loop(&opts),
+    }
+}
+
+/// Troubleshooting: is the iPad visible over USB, and is the app listening?
+fn probe(port: u16) -> i32 {
+    match usbmux::list_usb_devices() {
+        Err(e) => {
+            println!("no: {e}");
+            1
+        }
+        Ok(devs) if devs.is_empty() => {
+            println!("usbmuxd is running but sees no iPad on USB (unlock it, tap Trust)");
+            1
+        }
+        Ok(devs) => {
+            let mut code = 0;
+            for d in devs {
+                print!("iPad {} (usbmux id {}): port {port} ... ", d.serial, d.id);
+                match usbmux::connect(d.id, port) {
+                    Ok(_) => println!("connected OK"),
+                    Err(e) => {
+                        println!("{e}");
+                        code = 1;
+                    }
+                }
+            }
+            code
+        }
+    }
+}
+
+/// Prints a status line only when it changes, so waiting doesn't spam the log.
+struct Status(String);
+impl Status {
+    fn set(&mut self, s: String) {
+        if s != self.0 {
+            eprintln!("[host] {s}");
+            self.0 = s;
+        }
+    }
+}
+
+fn run_session(conn: conn::Conn, opts: &session::Opts, status: &mut Status) {
+    let reason = session::run(conn, opts, opts.pipeline.fps);
+    eprintln!("[host] session ended: {reason}");
+    status.0.clear();
+    std::thread::sleep(Duration::from_millis(500));
+}
+
+/// Wired path: wait for an iPad on USB, then for the app to listen.
+/// Polls once a second while idle (one tiny Unix-socket request).
+fn usb_loop(opts: &session::Opts) -> ! {
+    let port = tether_proto::DEFAULT_PORT;
+    let mut status = Status(String::new());
+    loop {
+        match usbmux::list_usb_devices() {
+            Err(usbmux::Error::NoDaemon) => status.set("waiting for the iPad: plug in the cable".into()),
+            Err(e) => status.set(format!("usbmuxd error: {e}")),
+            Ok(devs) if devs.is_empty() => {
+                status.set("usbmuxd sees no iPad yet: unlock it and tap Trust if asked".into())
+            }
+            Ok(devs) => {
+                let dev = &devs[0];
+                match usbmux::connect(dev.id, port) {
+                    Ok(s) => {
+                        status.set(format!("connected to iPad {} over USB", dev.serial));
+                        run_session(conn::Conn::Usb(s), opts, &mut status);
+                        continue;
+                    }
+                    Err(usbmux::Error::Refused) => {
+                        status.set(format!("iPad {} plugged in: waiting for the tether app to be opened", dev.serial))
+                    }
+                    Err(e) => status.set(format!("cannot reach iPad {}: {e}", dev.serial)),
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Test path: plain TCP to tether-recv.
+fn tcp_loop(addr: SocketAddr, opts: &session::Opts) -> ! {
+    let mut status = Status(String::new());
     loop {
         match TcpStream::connect_timeout(&addr, Duration::from_secs(1)) {
             Ok(sock) => {
-                waiting_logged = false;
-                eprintln!("[host] connected to {addr}");
-                let reason = session::run(sock, &opts, opts.pipeline.fps);
-                eprintln!("[host] session ended: {reason}");
-                std::thread::sleep(Duration::from_millis(500));
+                status.set(format!("connected to {addr}"));
+                run_session(conn::Conn::Tcp(sock), opts, &mut status);
             }
             Err(e) => {
-                if !waiting_logged {
-                    eprintln!("[host] waiting for client at {addr} ({e})");
-                    waiting_logged = true;
-                }
+                status.set(format!("waiting for client at {addr} ({e})"));
                 std::thread::sleep(Duration::from_secs(1));
             }
         }
     }
 }
 
-fn parse(args: &[String]) -> Result<(session::Opts, SocketAddr), String> {
+fn parse(args: &[String]) -> Result<(session::Opts, Option<SocketAddr>), String> {
     let mut mirror: Option<String> = None;
     let (mut w, mut h, mut scale) = (2160, 1620, 2.0);
     let mut p = pipeline::Opts { fps: 60, bitrate_kbps: 20_000, encoder: Encoder::Va, dmabuf: true, vbr: true };
-    let mut addr = format!("127.0.0.1:{}", tether_proto::DEFAULT_PORT);
+    let mut addr: Option<String> = None;
 
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -118,7 +203,7 @@ fn parse(args: &[String]) -> Result<(session::Opts, SocketAddr), String> {
                     o => return Err(format!("unknown rate control {o}")),
                 }
             }
-            "--connect" => addr = val()?,
+            "--connect" => addr = Some(val()?),
             "-h" | "--help" => {
                 print!("{USAGE}");
                 std::process::exit(0);
@@ -139,10 +224,14 @@ fn parse(args: &[String]) -> Result<(session::Opts, SocketAddr), String> {
             scale,
         },
     };
-    let addr = addr
-        .to_socket_addrs()
-        .map_err(|e| format!("bad --connect address: {e}"))?
-        .next()
-        .ok_or("bad --connect address")?;
+    let addr = match addr {
+        None => None,
+        Some(a) => Some(
+            a.to_socket_addrs()
+                .map_err(|e| format!("bad --connect address: {e}"))?
+                .next()
+                .ok_or("bad --connect address")?,
+        ),
+    };
     Ok((session::Opts { target, pipeline: p }, addr))
 }

@@ -18,7 +18,7 @@ log=$(mktemp -d)
 "$bin/tether-recv" --headless --seconds "$secs" 2>"$log/recv.log" &
 rpid=$!
 sleep 0.3
-"$bin/tether" "$@" 2>"$log/host.log" &
+"$bin/tether" --connect 127.0.0.1:27183 "$@" 2>"$log/host.log" &
 hpid=$!
 
 clk=$(getconf CLK_TCK)

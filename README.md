@@ -21,12 +21,15 @@ rm -f ~/.cache/gstreamer-1.0/registry.*.bin  # so GStreamer sees the new VA driv
 cargo build --release
 ```
 
-## Try it (two terminals)
+## Try it
 ```sh
-target/release/tether-recv                 # stands in for the iPad, opens a window
-target/release/tether --extend             # new 2160x1620 monitor appears in KDE
-target/release/tether --mirror eDP-1       # or: mirror the laptop panel
+target/release/tether --extend             # iPad over the cable (default): new 2160x1620 monitor
+target/release/tether --mirror eDP-1       # or mirror the laptop panel
 target/release/tether --help
+
+# Without the iPad: Linux test receiver over localhost TCP (two terminals)
+target/release/tether-recv
+target/release/tether --connect 127.0.0.1:27183 --extend
 ```
 
 ## Measure

@@ -4,13 +4,13 @@
 
 use std::collections::VecDeque;
 use std::io::Write;
-use std::net::{Shutdown, TcpStream};
 use std::os::fd::AsRawFd;
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use tether_proto::{now_us, read_msg, Msg, Stats, FLAG_KEYFRAME, PROTOCOL_VERSION};
 
+use crate::conn::Conn;
 use crate::pipeline::{self, Pipeline};
 use crate::screencast::{Screencast, Target};
 use crate::slot::{Offer, Slot};
@@ -56,15 +56,15 @@ impl Shared {
 }
 
 /// Runs until the client disconnects or something fails; returns why.
-pub fn run(sock: TcpStream, opts: &Opts, fps: u32) -> String {
+pub fn run(sock: Conn, opts: &Opts, fps: u32) -> String {
     match run_inner(sock, opts, fps) {
         Ok(reason) | Err(reason) => reason,
     }
 }
 
-fn run_inner(sock: TcpStream, opts: &Opts, fps: u32) -> Result<String, String> {
+fn run_inner(sock: Conn, opts: &Opts, fps: u32) -> Result<String, String> {
     // TCP_NODELAY: never let Nagle hold back a small frame or a pong.
-    sock.set_nodelay(true).map_err(|e| e.to_string())?;
+    sock.set_nodelay().map_err(|e| e.to_string())?;
     set_sndbuf(&sock, SNDBUF_BYTES);
 
     let (end_tx, end_rx) = mpsc::channel::<String>();
@@ -193,7 +193,7 @@ fn run_inner(sock: TcpStream, opts: &Opts, fps: u32) -> Result<String, String> {
     drop(cast);
     shared.st.lock().unwrap().quit = true;
     shared.cv.notify_all();
-    let _ = sock.shutdown(Shutdown::Both);
+    sock.shutdown();
     let _ = writer.join();
     let _ = reader.join();
     Ok(reason)
@@ -224,7 +224,7 @@ fn print_stats(c: &Counters, dropped: u32) {
     eprintln!("{line}");
 }
 
-fn set_sndbuf(sock: &TcpStream, bytes: libc::c_int) {
+fn set_sndbuf(sock: &Conn, bytes: libc::c_int) {
     // SAFETY: valid socket fd and a c_int option value.
     let r = unsafe {
         libc::setsockopt(

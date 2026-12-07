@@ -19,3 +19,4 @@ wayland-client = "0.31"
 wayland-scanner = "0.31"
 wayland-backend = "0.3" # referenced by wayland-scanner's generated code
 libc = "0.2"
+plist = "1.10"
