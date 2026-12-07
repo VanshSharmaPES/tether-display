@@ -1,31 +1,38 @@
+import TetherCore
 import UIKit
 
-/// Full-screen status + (Phase 2) a test pattern while connected.
+/// Full screen: the laptop's video when connected, a status screen otherwise.
+/// Three-finger double tap toggles the latency overlay (remembered).
 final class ViewController: UIViewController {
-    private let pattern = TestPatternView()
+    private let video = VideoView()
     private let statusLabel = UILabel()
     private let statsLabel = UILabel()
     private var listener: Listener!
     private var session: Session?
+    private var overlayOn: Bool {
+        get { UserDefaults.standard.bool(forKey: "overlay") }
+        set { UserDefaults.standard.set(newValue, forKey: "overlay") }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
 
-        pattern.frame = view.bounds
-        pattern.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        pattern.isHidden = true
-        view.addSubview(pattern)
+        video.frame = view.bounds
+        video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        video.isHidden = true
+        view.addSubview(video)
 
         statusLabel.textColor = .white
-        statusLabel.font = .systemFont(ofSize: 34, weight: .semibold)
+        statusLabel.font = .systemFont(ofSize: 30, weight: .semibold)
         statusLabel.numberOfLines = 0
         statusLabel.textAlignment = .center
         statsLabel.textColor = .white
-        statsLabel.backgroundColor = UIColor.black.withAlphaComponent(0.6)
-        statsLabel.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
+        statsLabel.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+        statsLabel.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
         statsLabel.numberOfLines = 0
-        statsLabel.textAlignment = .center
+        statsLabel.textAlignment = .left
+        statsLabel.isUserInteractionEnabled = false
         for l in [statusLabel, statsLabel] {
             l.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(l)
@@ -34,9 +41,16 @@ final class ViewController: UIViewController {
             statusLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             statusLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             statusLabel.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, multiplier: 0.85),
-            statsLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            statsLabel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -24),
+            statsLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            statsLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 12),
         ])
+
+        let toggle = UITapGestureRecognizer(target: self, action: #selector(toggleOverlay))
+        toggle.numberOfTouchesRequired = 3
+        toggle.numberOfTapsRequired = 2
+        toggle.cancelsTouchesInView = false
+        toggle.delaysTouchesEnded = false
+        view.addGestureRecognizer(toggle)
 
         listener = Listener(
             onAccept: { [weak self] fd in DispatchQueue.main.async { self?.accepted(fd) } },
@@ -49,7 +63,8 @@ final class ViewController: UIViewController {
         nc.addObserver(self, selector: #selector(enteredBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
     }
 
-    // The iPad is a monitor: no status bar, no home indicator, landscape only.
+    // The iPad is a monitor: no status bar, no home indicator, landscape only,
+    // and edge swipes go to the laptop first (a second swipe reaches iPadOS).
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
@@ -64,9 +79,14 @@ final class ViewController: UIViewController {
         listener.stop()
     }
 
+    @objc private func toggleOverlay() {
+        overlayOn.toggle()
+        statsLabel.isHidden = !overlayOn || video.isHidden
+    }
+
     private func accepted(_ fd: Int32) {
         session?.close("replaced by a new connection")
-        let s = Session(fd: fd)
+        let s = Session(fd: fd, video: video)
         s.onStatus = { [weak self, weak s] st in
             guard let self = self, let s = s, s === self.session else { return }
             self.show(st)
@@ -79,58 +99,20 @@ final class ViewController: UIViewController {
     private func show(_ st: Session.Status) {
         switch st {
         case .connected:
-            statusLabel.text = "Connected"
             statusLabel.isHidden = true
-            pattern.isHidden = false
-            statsLabel.isHidden = false
+            video.isHidden = false
+            statsLabel.isHidden = !overlayOn
             UIApplication.shared.isIdleTimerDisabled = true // keep the screen on while in use
         case let .waiting(lastError):
-            pattern.isHidden = true
+            video.isHidden = true
+            video.clear()
             statusLabel.isHidden = false
             statsLabel.isHidden = true
             statsLabel.text = nil
             var text = "Waiting for laptop…\n\nPlug in the cable and run `tether` on the laptop."
-            if let e = lastError { text += "\n\nError: \(e)" }
+            if let e = lastError { text += "\n\nLast disconnect: \(e)" }
             statusLabel.text = text
             UIApplication.shared.isIdleTimerDisabled = false
         }
-    }
-}
-
-/// Colour bars, grey ramp and a 1-px border: checks colours, scaling and
-/// that nothing is cropped at the edges.
-final class TestPatternView: UIView {
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        contentMode = .redraw
-        isOpaque = true
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func draw(_ rect: CGRect) {
-        guard let g = UIGraphicsGetCurrentContext() else { return }
-        let b = bounds
-        let bars: [UIColor] = [.white, .yellow, .cyan, .green, .magenta, .red, .blue]
-        let w = b.width / CGFloat(bars.count)
-        for (i, c) in bars.enumerated() {
-            c.setFill()
-            g.fill(CGRect(x: CGFloat(i) * w, y: 0, width: w + 1, height: b.height * 0.66))
-        }
-        let steps = 16
-        let sw = b.width / CGFloat(steps)
-        for i in 0..<steps {
-            UIColor(white: CGFloat(i) / CGFloat(steps - 1), alpha: 1).setFill()
-            g.fill(CGRect(x: CGFloat(i) * sw, y: b.height * 0.66, width: sw + 1, height: b.height * 0.34))
-        }
-        UIColor.white.setStroke()
-        g.setLineWidth(1 / (window?.screen.scale ?? 2))
-        g.stroke(b.insetBy(dx: 0.5, dy: 0.5))
-        let title = "tether test pattern" as NSString
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 40, weight: .bold),
-            .foregroundColor: UIColor.black,
-        ]
-        let size = title.size(withAttributes: attrs)
-        title.draw(at: CGPoint(x: (b.width - size.width) / 2, y: b.height * 0.33 - size.height / 2), withAttributes: attrs)
     }
 }

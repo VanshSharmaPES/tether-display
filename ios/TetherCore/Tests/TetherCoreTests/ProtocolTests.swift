@@ -21,6 +21,21 @@ final class ProtocolTests: XCTestCase {
         s.fpsX10 = 600; s.encodeUs = 1; s.queueUs = 2; s.transferUs = 3; s.decodeUs = 4
         s.displayUs = 5; s.totalUs = 6; s.totalMaxUs = 7; s.dropped = 8
         try roundtrip(.stats(s))
+        try roundtrip(.touch([TouchPoint(slot: 0, down: true, x: 0, y: coordMax), TouchPoint(slot: 9, down: false, x: 1234, y: 5678)]))
+        try roundtrip(.touch([]))
+        var p = Pen()
+        p.touching = true; p.inRange = true; p.x = 1; p.y = 2; p.pressure = 65535; p.tiltX = -90; p.tiltY = 45
+        try roundtrip(.pen(p))
+        try roundtrip(.pen(Pen()))
+    }
+
+    /// Same vectors as the Rust test for Touch/Pen.
+    func testInputWireLayoutMatchesRust() {
+        var p = Pen()
+        p.touching = true; p.inRange = true; p.x = 0x0102; p.y = 0x0304; p.pressure = 0x0506; p.tiltX = -1; p.tiltY = 2
+        XCTAssertEqual(Msg.pen(p).encode(), [0, 0, 0, 10, 33, 3, 1, 2, 3, 4, 5, 6, 0xff, 2])
+        XCTAssertEqual(Msg.touch([TouchPoint(slot: 2, down: true, x: 0x0a0b, y: 0x0c0d)]).encode(),
+                       [0, 0, 0, 8, 32, 1, 2, 1, 0x0a, 0x0b, 0x0c, 0x0d])
     }
 
     /// Same byte vectors as `wire_layout_is_stable` in proto/src/lib.rs.

@@ -20,8 +20,8 @@ targets:
       path: Tether/Info.plist
       properties:
         CFBundleDisplayName: tether
-        CFBundleShortVersionString: "0.2.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "3"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         # Full screen only (no Split View/Slide Over) so the orientation lock works.

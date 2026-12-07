@@ -32,6 +32,41 @@ mod kind {
     pub const PING: u8 = 16;
     pub const KEYFRAME_REQUEST: u8 = 17;
     pub const STATS: u8 = 18;
+    pub const TOUCH: u8 = 32;
+    pub const PEN: u8 = 33;
+}
+
+/// Input coordinates are normalized over the whole streamed output:
+/// 0 = left/top edge, 65535 = right/bottom edge. The host never needs to know
+/// KDE's scaling or layout; KWin maps the virtual input device onto the output.
+pub const COORD_MAX: u16 = u16::MAX;
+
+/// One finger that changed in this event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchPoint {
+    /// 0..=9, stable for the life of the finger.
+    pub slot: u8,
+    /// false = this finger lifted.
+    pub down: bool,
+    pub x: u16,
+    pub y: u16,
+}
+
+/// Apple Pencil sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Pen {
+    /// Tip on the glass.
+    pub touching: bool,
+    /// Pen near the screen (Pencil 1 has no hover, so this equals `touching`
+    /// except on the final "lifted" sample).
+    pub in_range: bool,
+    pub x: u16,
+    pub y: u16,
+    /// 0..=65535 (UITouch.force / maximumPossibleForce).
+    pub pressure: u16,
+    /// Degrees from vertical, -90..=90.
+    pub tilt_x: i8,
+    pub tilt_y: i8,
 }
 
 /// Per-second latency summary the client reports back so the host can log it.
@@ -71,6 +106,9 @@ pub enum Msg {
     /// Client lost sync (decode error, just joined) and needs an IDR.
     KeyframeRequest,
     Stats(Stats),
+    /// Fingers that changed since the last Touch message.
+    Touch(Vec<TouchPoint>),
+    Pen(Pen),
 }
 
 impl Msg {
@@ -107,6 +145,25 @@ impl Msg {
                 b.extend_from_slice(&client_us.to_be_bytes());
             }
             Msg::KeyframeRequest => b.push(kind::KEYFRAME_REQUEST),
+            Msg::Touch(points) => {
+                b.push(kind::TOUCH);
+                b.push(points.len() as u8);
+                for p in points {
+                    b.push(p.slot);
+                    b.push(p.down as u8);
+                    b.extend_from_slice(&p.x.to_be_bytes());
+                    b.extend_from_slice(&p.y.to_be_bytes());
+                }
+            }
+            Msg::Pen(p) => {
+                b.push(kind::PEN);
+                b.push(p.touching as u8 | (p.in_range as u8) << 1);
+                b.extend_from_slice(&p.x.to_be_bytes());
+                b.extend_from_slice(&p.y.to_be_bytes());
+                b.extend_from_slice(&p.pressure.to_be_bytes());
+                b.push(p.tilt_x as u8);
+                b.push(p.tilt_y as u8);
+            }
             Msg::Stats(s) => {
                 b.push(kind::STATS);
                 b.extend_from_slice(&s.fps_x10.to_be_bytes());
@@ -156,6 +213,26 @@ impl Msg {
                 total_max_us: r.u32()?,
                 dropped: r.u32()?,
             }),
+            kind::TOUCH => {
+                let n = r.u8()?;
+                let mut points = Vec::with_capacity(n as usize);
+                for _ in 0..n {
+                    points.push(TouchPoint { slot: r.u8()?, down: r.u8()? != 0, x: r.u16()?, y: r.u16()? });
+                }
+                Msg::Touch(points)
+            }
+            kind::PEN => {
+                let flags = r.u8()?;
+                Msg::Pen(Pen {
+                    touching: flags & 1 != 0,
+                    in_range: flags & 2 != 0,
+                    x: r.u16()?,
+                    y: r.u16()?,
+                    pressure: r.u16()?,
+                    tilt_x: r.u8()? as i8,
+                    tilt_y: r.u8()? as i8,
+                })
+            }
             other => return Err(bad(&format!("unknown message kind {other}"))),
         };
         Ok(m)
@@ -282,6 +359,13 @@ mod tests {
             fps_x10: 600, encode_us: 1, queue_us: 2, transfer_us: 3, decode_us: 4,
             display_us: 5, total_us: 6, total_max_us: 7, dropped: 8,
         }));
+        roundtrip(Msg::Touch(vec![
+            TouchPoint { slot: 0, down: true, x: 0, y: COORD_MAX },
+            TouchPoint { slot: 9, down: false, x: 1234, y: 5678 },
+        ]));
+        roundtrip(Msg::Touch(vec![]));
+        roundtrip(Msg::Pen(Pen { touching: true, in_range: true, x: 1, y: 2, pressure: 65535, tilt_x: -90, tilt_y: 45 }));
+        roundtrip(Msg::Pen(Pen::default()));
     }
 
     #[test]
@@ -291,6 +375,11 @@ mod tests {
         assert_eq!(b, [0, 0, 0, 9, 16, 1, 2, 3, 4, 5, 6, 7, 8]);
         let b = Msg::Config { version: 1, width: 2160, height: 1620, fps: 60 }.encode();
         assert_eq!(b, [0, 0, 0, 9, 1, 0, 1, 0x08, 0x70, 0x06, 0x54, 0, 60]);
+        let b = Msg::Pen(Pen { touching: true, in_range: true, x: 0x0102, y: 0x0304, pressure: 0x0506, tilt_x: -1, tilt_y: 2 })
+            .encode();
+        assert_eq!(b, [0, 0, 0, 10, 33, 3, 1, 2, 3, 4, 5, 6, 0xff, 2]);
+        let b = Msg::Touch(vec![TouchPoint { slot: 2, down: true, x: 0x0a0b, y: 0x0c0d }]).encode();
+        assert_eq!(b, [0, 0, 0, 8, 32, 1, 2, 1, 0x0a, 0x0b, 0x0c, 0x0d]);
     }
 
     #[test]

@@ -19,6 +19,32 @@ enum Kind {
     static let ping: UInt8 = 16
     static let keyframeRequest: UInt8 = 17
     static let stats: UInt8 = 18
+    static let touch: UInt8 = 32
+    static let pen: UInt8 = 33
+}
+
+/// Input coordinates: 0 = left/top edge of the streamed output, 65535 = right/bottom.
+public let coordMax: UInt16 = .max
+
+public struct TouchPoint: Equatable {
+    public var slot: UInt8
+    public var down: Bool
+    public var x: UInt16
+    public var y: UInt16
+    public init(slot: UInt8, down: Bool, x: UInt16, y: UInt16) {
+        self.slot = slot; self.down = down; self.x = x; self.y = y
+    }
+}
+
+public struct Pen: Equatable {
+    public var touching = false
+    public var inRange = false
+    public var x: UInt16 = 0
+    public var y: UInt16 = 0
+    public var pressure: UInt16 = 0
+    public var tiltX: Int8 = 0
+    public var tiltY: Int8 = 0
+    public init() {}
 }
 
 public struct Stats: Equatable {
@@ -41,6 +67,8 @@ public enum Msg: Equatable {
     case ping(clientUs: UInt64)
     case keyframeRequest
     case stats(Stats)
+    case touch([TouchPoint])
+    case pen(Pen)
 
     public func encode() -> [UInt8] {
         var b: [UInt8] = [0, 0, 0, 0]
@@ -63,6 +91,23 @@ public enum Msg: Equatable {
             b.put(clientUs)
         case .keyframeRequest:
             b.append(Kind.keyframeRequest)
+        case let .touch(points):
+            b.append(Kind.touch)
+            b.append(UInt8(points.count))
+            for p in points {
+                b.append(p.slot)
+                b.append(p.down ? 1 : 0)
+                b.put(p.x)
+                b.put(p.y)
+            }
+        case let .pen(p):
+            b.append(Kind.pen)
+            b.append((p.touching ? 1 : 0) | (p.inRange ? 2 : 0))
+            b.put(p.x)
+            b.put(p.y)
+            b.put(p.pressure)
+            b.append(UInt8(bitPattern: p.tiltX))
+            b.append(UInt8(bitPattern: p.tiltY))
         case let .stats(s):
             b.append(Kind.stats)
             b.put(s.fpsX10)
@@ -98,6 +143,21 @@ public enum Msg: Equatable {
             s.decodeUs = try r.u32(); s.displayUs = try r.u32(); s.totalUs = try r.u32()
             s.totalMaxUs = try r.u32(); s.dropped = try r.u32()
             return .stats(s)
+        case Kind.touch:
+            let n = try r.u8()
+            var points: [TouchPoint] = []
+            for _ in 0..<n {
+                points.append(TouchPoint(slot: try r.u8(), down: try r.u8() != 0, x: try r.u16(), y: try r.u16()))
+            }
+            return .touch(points)
+        case Kind.pen:
+            let flags = try r.u8()
+            var p = Pen()
+            p.touching = flags & 1 != 0
+            p.inRange = flags & 2 != 0
+            p.x = try r.u16(); p.y = try r.u16(); p.pressure = try r.u16()
+            p.tiltX = Int8(bitPattern: try r.u8()); p.tiltY = Int8(bitPattern: try r.u8())
+            return .pen(p)
         default:
             throw ProtocolError.unknownKind(kind)
         }
