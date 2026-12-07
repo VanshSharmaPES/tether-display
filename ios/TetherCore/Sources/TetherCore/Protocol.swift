@@ -164,7 +164,7 @@ struct Reader {
 
 extension Array where Element == UInt8 {
     mutating func put<T: FixedWidthInteger>(_ v: T) {
-        withUnsafeBytes(of: v.bigEndian) { append(contentsOf: $0) }
+        Swift.withUnsafeBytes(of: v.bigEndian) { append(contentsOf: $0) }
     }
 }
 
