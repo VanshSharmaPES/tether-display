@@ -2,8 +2,11 @@
 
 Wired iPad second screen for Fedora KDE Plasma (Wayland). Low resource use, low latency, cable only.
 
-**Status: Phase 1 of 5.** The host pipeline works against a Linux test receiver. The iPad app comes next.
-See `docs/PHASE0-FINDINGS.md` (design decisions) and `docs/PHASE1-RESULTS.md` (measurements).
+**Status: Phase 2 of 5.** The host streams over the Lightning cable (usbmux). The iPad app connects and shows a test pattern with live link stats.
+Video decoding on the iPad is Phase 3.
+
+Docs: `docs/PHASE0-FINDINGS.md` (design decisions) · `docs/PHASE1-RESULTS.md` (host measurements) ·
+**`docs/SIDELOAD.md` (install the iPad app from Linux with a free Apple ID)**
 
 ## Layout
 | Path | What |
@@ -11,7 +14,9 @@ See `docs/PHASE0-FINDINGS.md` (design decisions) and `docs/PHASE1-RESULTS.md` (m
 | `host/` | `tether`: KWin virtual monitor / mirror → VAAPI H.264 → client |
 | `proto/` | wire protocol shared with the receiver (and mirrored in Swift on the iPad) |
 | `recv/` | `tether-recv`: Linux stand-in for the iPad app, with per-stage latency stats |
-| `scripts/` | measurement helpers |
+| `ios/` | iPad app (Swift/UIKit). `project.yml` is the XcodeGen spec; `TetherCore/` holds the protocol and its tests |
+| `.github/workflows/ios.yml` | builds the unsigned `tether.ipa` on a macOS runner |
+| `scripts/` | measurement helpers, `fetch-ipa.sh` |
 
 ## Build (Fedora 44)
 ```sh
