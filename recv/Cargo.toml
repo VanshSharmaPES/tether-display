@@ -1,0 +1,10 @@
+[package]
+name = "tether-recv"
+version = "0.1.0"
+edition.workspace = true
+description = "Linux test receiver: stands in for the iPad app while developing the host"
+
+[dependencies]
+tether-proto = { path = "../proto" }
+gstreamer = "0.25"
+gstreamer-app = "0.25"

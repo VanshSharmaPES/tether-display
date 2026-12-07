@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["proto", "host", "recv"]
+
+[workspace.package]
+edition = "2021"
+
+[profile.release]
+# Small, fast binaries; we care about RSS and CPU, not compile time.
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

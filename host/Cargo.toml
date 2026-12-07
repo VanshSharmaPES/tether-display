@@ -1,0 +1,20 @@
+[package]
+name = "tether-host"
+version = "0.1.0"
+edition.workspace = true
+description = "Fedora KDE host: virtual monitor / mirror -> VAAPI H.264 -> iPad"
+
+[[bin]]
+name = "tether"
+path = "src/main.rs"
+
+[dependencies]
+tether-proto = { path = "../proto" }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+# Pure-Rust Wayland client (no libwayland-client dependency).
+wayland-client = "0.31"
+wayland-scanner = "0.31"
+wayland-backend = "0.3" # referenced by wayland-scanner's generated code
+libc = "0.2"

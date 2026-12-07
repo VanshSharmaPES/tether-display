@@ -1,0 +1,38 @@
+# tether-display
+
+Wired iPad second screen for Fedora KDE Plasma (Wayland). Low resource use, low latency, cable only.
+
+**Status: Phase 1 of 5.** The host pipeline works against a Linux test receiver. The iPad app comes next.
+See `docs/PHASE0-FINDINGS.md` (design decisions) and `docs/PHASE1-RESULTS.md` (measurements).
+
+## Layout
+| Path | What |
+|---|---|
+| `host/` | `tether`: KWin virtual monitor / mirror → VAAPI H.264 → client |
+| `proto/` | wire protocol shared with the receiver (and mirrored in Swift on the iPad) |
+| `recv/` | `tether-recv`: Linux stand-in for the iPad app, with per-stage latency stats |
+| `scripts/` | measurement helpers |
+
+## Build (Fedora 44)
+```sh
+sudo dnf install rust cargo gstreamer1-devel gstreamer1-plugins-base-devel \
+                 mesa-va-drivers-freeworld   # RPM Fusion: H.264 encode on AMD
+rm -f ~/.cache/gstreamer-1.0/registry.*.bin  # so GStreamer sees the new VA driver
+cargo build --release
+```
+
+## Try it (two terminals)
+```sh
+target/release/tether-recv                 # stands in for the iPad, opens a window
+target/release/tether --extend             # new 2160x1620 monitor appears in KDE
+target/release/tether --mirror eDP-1       # or: mirror the laptop panel
+target/release/tether --help
+```
+
+## Measure
+```sh
+scripts/with-clock.sh eDP-1 scripts/measure.sh 20 --mirror eDP-1
+scripts/with-clock.sh Virtual-tether scripts/measure.sh 20 --extend
+scripts/g2g-screenshot.sh                  # glass-to-glass via screenshots
+target/release/tether clock                # ms clock for the phone slow-motion test
+```
