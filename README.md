@@ -5,7 +5,7 @@ Wired iPad second screen for Fedora KDE Plasma (Wayland). Low resource use, low 
 **Status: Phase 2 of 5.** The host streams over the Lightning cable (usbmux). The iPad app connects and shows a test pattern with live link stats.
 Video decoding on the iPad is Phase 3.
 
-Docs: `docs/PHASE0-FINDINGS.md` (design decisions) · `docs/PHASE1-RESULTS.md` (host measurements) ·
+Docs: `docs/PHASE0-FINDINGS.md` (design decisions) · `docs/PHASE1-RESULTS.md` (host measurements) · `docs/PHASE2-RESULTS.md` (over the cable) ·
 **`docs/SIDELOAD.md` (install the iPad app from Linux with a free Apple ID)**
 
 ## Layout

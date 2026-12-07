@@ -33,7 +33,11 @@ Order matters: the iPad only shows *VPN & Device Management* (and normally *Deve
    idevicedevmodectl reveal      # from libimobiledevice-utils, already installed
    ```
    Then on the iPad: **Settings → Privacy & Security → Developer Mode → On**, restart, and confirm **Turn On** after the reboot.
-3. Start **iloader** (app menu, or `iloader` in a terminal) and sign in with the Apple ID. Enter the 2-factor code if Apple asks.
+3. Start **iloader** and sign in with the Apple ID. Enter the 2-factor code if Apple asks. On KDE Wayland start it like this,
+   otherwise *Import IPA* silently fails to open the file picker:
+   ```sh
+   GDK_BACKEND=x11 iloader
+   ```
 4. Choose **Import IPA** and pick `dist/tether.ipa`. Wait until iloader reports that the install finished. The tether icon then appears on the iPad.
 5. Only now: **Settings → General → VPN & Device Management →** your Apple ID → **Trust**.
 6. Open **tether** on the iPad. It should say *Waiting for laptop…*. On the laptop:
@@ -60,6 +64,8 @@ That costs a second app slot (SideStore + tether = 2 of 3). Since the iPad is pl
 ## Troubleshooting
 - **iloader doesn't see the iPad:** `systemctl status usbmuxd` should be active while the iPad is plugged in, and `idevice_id -l` should list it.
   If not, unplug and replug, unlock, and tap Trust. iloader's logs are in `~/.local/share/me.nabdev.iloader/logs/`.
+- **Clicking *Import IPA* does nothing:** the GTK file picker fails under Wayland. Quit iloader and start it with `GDK_BACKEND=x11 iloader`.
+  Also make sure the iPad is selected in iloader's device list.
 - **"Untrusted Developer" when opening tether:** do step 5 of the first install.
 - **No Developer Mode switch in Settings:** run `idevicedevmodectl reveal` with the iPad plugged in and unlocked.
 - **App opens then says nothing / laptop waits forever:** `target/release/tether probe` should print `connected OK` while the app is in the foreground.
