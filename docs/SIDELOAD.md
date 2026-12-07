@@ -25,12 +25,17 @@ sudo dnf install /tmp/iloader-linux-x86_64.rpm
 (Or download `iloader-linux-x86_64.rpm` from the releases page in a browser.)
 
 ## 3. First install
+Order matters: the iPad only shows *VPN & Device Management* (and normally *Developer Mode*) **after** a sideloaded app is installed.
+
 1. Plug in the iPad, unlock it, and tap **Trust** if asked. Check with `target/release/tether probe 62078`; it should print `connected OK`.
-2. Start **iloader** and sign in with the Apple ID. Enter the 2-factor code if Apple asks.
-3. Choose **Import IPA** and pick `dist/tether.ipa`. iloader signs it and installs it on the iPad.
-4. On the iPad, trust your developer certificate: **Settings → General → VPN & Device Management →** your Apple ID → **Trust**.
-5. iPadOS 16 and newer: turn on **Settings → Privacy & Security → Developer Mode** and restart when asked.
-   The switch only appears after a sideloaded app is installed. Apps signed by a free account need it.
+2. Turn on Developer Mode (iPadOS 16+; free-account apps need it). The switch is hidden until you reveal it from the laptop:
+   ```sh
+   idevicedevmodectl reveal      # from libimobiledevice-utils, already installed
+   ```
+   Then on the iPad: **Settings → Privacy & Security → Developer Mode → On**, restart, and confirm **Turn On** after the reboot.
+3. Start **iloader** (app menu, or `iloader` in a terminal) and sign in with the Apple ID. Enter the 2-factor code if Apple asks.
+4. Choose **Import IPA** and pick `dist/tether.ipa`. Wait until iloader reports that the install finished. The tether icon then appears on the iPad.
+5. Only now: **Settings → General → VPN & Device Management →** your Apple ID → **Trust**.
 6. Open **tether** on the iPad. It should say *Waiting for laptop…*. On the laptop:
    ```sh
    target/release/tether --extend
@@ -55,7 +60,8 @@ That costs a second app slot (SideStore + tether = 2 of 3). Since the iPad is pl
 ## Troubleshooting
 - **iloader doesn't see the iPad:** `systemctl status usbmuxd` should be active while the iPad is plugged in, and `idevice_id -l` should list it.
   If not, unplug and replug, unlock, and tap Trust. iloader's logs are in `~/.local/share/me.nabdev.iloader/logs/`.
-- **"Untrusted Developer" when opening tether:** do step 4 of the first install.
+- **"Untrusted Developer" when opening tether:** do step 5 of the first install.
+- **No Developer Mode switch in Settings:** run `idevicedevmodectl reveal` with the iPad plugged in and unlocked.
 - **App opens then says nothing / laptop waits forever:** `target/release/tether probe` should print `connected OK` while the app is in the foreground.
   "refused" means the app isn't open or is in the background.
 - **Too many App IDs:** wait for the 7-day window to roll over, or revoke old ones from iloader's certificate/App ID view.
