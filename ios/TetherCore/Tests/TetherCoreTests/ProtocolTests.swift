@@ -1,0 +1,69 @@
+import XCTest
+@testable import TetherCore
+
+final class ProtocolTests: XCTestCase {
+    private func roundtrip(_ m: Msg, file: StaticString = #filePath, line: UInt = #line) throws {
+        var p = FrameParser()
+        p.append(m.encode())
+        XCTAssertEqual(try p.next(), m, file: file, line: line)
+        XCTAssertNil(try p.next(), file: file, line: line)
+    }
+
+    func testAllMessagesRoundtrip() throws {
+        try roundtrip(.config(version: 1, width: 2160, height: 1620, fps: 60))
+        try roundtrip(.video(seq: 7, flags: flagKeyframe, captureUs: 1, encodedUs: .max, sendUs: 3,
+                             data: Data([0, 0, 0, 1, 0x67, 1, 2, 3])))
+        try roundtrip(.video(seq: 0, flags: 0, captureUs: 0, encodedUs: 0, sendUs: 0, data: Data()))
+        try roundtrip(.pong(clientUs: 5, hostUs: 6))
+        try roundtrip(.ping(clientUs: 42))
+        try roundtrip(.keyframeRequest)
+        var s = Stats()
+        s.fpsX10 = 600; s.encodeUs = 1; s.queueUs = 2; s.transferUs = 3; s.decodeUs = 4
+        s.displayUs = 5; s.totalUs = 6; s.totalMaxUs = 7; s.dropped = 8
+        try roundtrip(.stats(s))
+    }
+
+    /// Same byte vectors as `wire_layout_is_stable` in proto/src/lib.rs.
+    func testWireLayoutMatchesRust() {
+        XCTAssertEqual(Msg.ping(clientUs: 0x0102030405060708).encode(), [0, 0, 0, 9, 16, 1, 2, 3, 4, 5, 6, 7, 8])
+        XCTAssertEqual(Msg.config(version: 1, width: 2160, height: 1620, fps: 60).encode(),
+                       [0, 0, 0, 9, 1, 0, 1, 0x08, 0x70, 0x06, 0x54, 0, 60])
+    }
+
+    func testParserHandlesArbitraryChunking() throws {
+        var stream = Msg.keyframeRequest.encode()
+        stream += Msg.ping(clientUs: 9).encode()
+        stream += Msg.video(seq: 1, flags: 0, captureUs: 2, encodedUs: 3, sendUs: 4, data: Data(repeating: 0xAB, count: 1000)).encode()
+        var p = FrameParser()
+        var out: [Msg] = []
+        for byte in stream { // worst case: one byte at a time
+            p.append([byte])
+            while let m = try p.next() { out.append(m) }
+        }
+        XCTAssertEqual(out.count, 3)
+        XCTAssertEqual(out[0], .keyframeRequest)
+        XCTAssertEqual(out[1], .ping(clientUs: 9))
+    }
+
+    func testRejectsGarbage() {
+        func fails(_ bytes: [UInt8]) -> Bool {
+            var p = FrameParser()
+            p.append(bytes)
+            return (try? p.next()) == nil
+        }
+        XCTAssertTrue(fails([0, 0, 0, 0]), "zero length")
+        XCTAssertTrue(fails([0xff, 0xff, 0xff, 0xff]), "huge length")
+        XCTAssertTrue(fails([0, 0, 0, 1, 99]), "unknown kind")
+        XCTAssertTrue(fails([0, 0, 0, 3, 16, 0, 0]), "truncated ping")
+    }
+
+    func testClockSyncPrefersLowestRtt() {
+        var c = ClockSync()
+        XCTAssertNil(c.offsetUs)
+        c.add(t0Client: 10_000, t1Host: 11_050, t3Client: 10_100)
+        c.add(t0Client: 20_000, t1Host: 21_100, t3Client: 25_000)
+        XCTAssertEqual(c.bestRttUs, 100)
+        XCTAssertEqual(c.offsetUs, 1000)
+        XCTAssertEqual(c.hostToClient(51_000), 50_000)
+    }
+}

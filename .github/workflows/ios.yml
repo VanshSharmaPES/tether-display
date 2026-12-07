@@ -1,0 +1,50 @@
+# Builds the iPad app on a GitHub macOS runner (free for public repos) and
+# uploads an UNSIGNED tether.ipa. It is signed on your own machine at install
+# time with a free Apple ID (see docs/SIDELOAD.md), so no secrets live here.
+name: ios
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Protocol unit tests (TetherCore)
+        run: swift test --package-path ios/TetherCore
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Tether.xcodeproj -scheme Tether -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 40
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Tether.app Payload/
+          zip -qry tether.ipa Payload
+          ls -l tether.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tether-ipa
+          path: tether.ipa
+          retention-days: 30
