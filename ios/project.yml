@@ -20,8 +20,8 @@ targets:
       path: Tether/Info.plist
       properties:
         CFBundleDisplayName: tether
-        CFBundleShortVersionString: "0.3.1"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "0.3.2"
+        CFBundleVersion: "5"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         # Full screen only (no Split View/Slide Over) so the orientation lock works.
@@ -40,5 +40,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "2" # iPad only
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: NO
+        # Single 1024 px icon (Assets.xcassets); Xcode renders every size.
+        # Regenerate with: python3 scripts/make-icon.py
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # No entitlements at all: everything works with a free Apple ID.
         CODE_SIGN_ENTITLEMENTS: ""
