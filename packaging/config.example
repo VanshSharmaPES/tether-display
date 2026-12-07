@@ -1,0 +1,13 @@
+# tether settings (~/.config/tether/config). One option per line, same names
+# as the command-line flags without "--". Command-line flags win.
+# Switch quickly with:  tether mode extend   |   tether mode mirror eDP-1
+
+# Extend (new monitor) is the default. To mirror the laptop panel instead:
+# mirror = eDP-1
+
+# Virtual monitor size: 1620x1215 (default, smooth) or 2160x1620 (sharpest,
+# may drop to 30 fps on this laptop's encoder).
+# res = 1620x1215
+# scale = 1.5
+
+# bitrate = 20000

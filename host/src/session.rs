@@ -18,6 +18,8 @@ use crate::slot::{Offer, Slot};
 /// Kernel send buffer. Small on purpose: anything sitting here is latency.
 /// 128 KiB is ~5 ms of USB 2.0 bandwidth and still holds one big IDR chunk.
 const SNDBUF_BYTES: libc::c_int = 128 * 1024;
+/// No data from the client for this long = it's gone (it pings 5x per second).
+const LINK_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub struct Opts {
     pub target: Target,
@@ -65,14 +67,28 @@ pub fn run(sock: Conn, opts: &Opts, fps: u32) -> String {
 fn run_inner(sock: Conn, opts: &Opts, fps: u32) -> Result<String, String> {
     // TCP_NODELAY: never let Nagle hold back a small frame or a pong.
     sock.set_nodelay().map_err(|e| e.to_string())?;
+    sock.set_timeouts(LINK_TIMEOUT).map_err(|e| e.to_string())?;
     set_sndbuf(&sock, SNDBUF_BYTES);
 
     let (end_tx, end_rx) = mpsc::channel::<String>();
     let cast = Screencast::start(opts.target.clone(), end_tx.clone())?;
     eprintln!("[host] screencast started (PipeWire serial {})", cast.serial);
-    if let Target::Virtual { name, .. } = &opts.target {
-        crate::display::ensure_not_mirroring(&format!("Virtual-{name}"));
-    }
+    let output = match &opts.target {
+        Target::Virtual { name, .. } => {
+            let o = format!("Virtual-{name}");
+            crate::display::ensure_not_mirroring(&o);
+            o
+        }
+        Target::Output(name) => name.clone(),
+    };
+    // Touch + Pencil devices, pinned to the output being streamed.
+    let mut input = match crate::input::Input::new(&output) {
+        Ok(i) => Some(i),
+        Err(e) => {
+            eprintln!("[host] warning: {e}");
+            None
+        }
+    };
 
     let shared = Arc::new(Shared {
         st: Mutex::new(Out { slot: Slot::new(), control: VecDeque::new(), dims: (0, 0), quit: false }),
@@ -161,10 +177,24 @@ fn run_inner(sock: Conn, opts: &Opts, fps: u32) -> Result<String, String> {
                 Ok(Msg::Ping { client_us }) => sh.push_control(Msg::Pong { client_us, host_us: now_us() }),
                 Ok(Msg::KeyframeRequest) => keyframes.request(),
                 Ok(Msg::Stats(s)) => ctr.lock().unwrap().client = Some(s),
+                // Input is injected right here on the reader thread: no queue, no extra hop.
+                Ok(Msg::Touch(points)) => {
+                    if let Some(i) = input.as_mut() {
+                        i.touch(&points)
+                    }
+                }
+                Ok(Msg::Pen(p)) => {
+                    if let Some(i) = input.as_mut() {
+                        i.pen(&p)
+                    }
+                }
                 Ok(other) => eprintln!("[host] unexpected message from client: {other:?}"),
                 Err(e) => {
                     let _ = tx.send(match e.kind() {
                         std::io::ErrorKind::UnexpectedEof => "client disconnected".to_string(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                            format!("client stopped responding (nothing for {} s)", LINK_TIMEOUT.as_secs())
+                        }
                         _ => format!("client read failed: {e}"),
                     });
                     return;

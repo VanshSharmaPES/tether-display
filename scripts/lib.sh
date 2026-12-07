@@ -34,3 +34,31 @@ wait_output() {
   done
   echo "output $1 did not appear" >&2; return 1
 }
+
+# cursor_pos: print KWin's pointer position in logical coordinates ("x,y").
+cursor_pos() {
+  local js id tag="TETHERCUR$$"
+  js=$(mktemp --suffix=.js)
+  echo "console.warn(\"$tag \" + workspace.cursorPos.x + \",\" + workspace.cursorPos.y);" >"$js"
+  id=$(gdbus call --session --dest org.kde.KWin --object-path /Scripting \
+        --method org.kde.kwin.Scripting.loadScript "$js" "$tag" | grep -o '[0-9]\+')
+  gdbus call --session --dest org.kde.KWin --object-path "/Scripting/Script$id" --method org.kde.kwin.Script.run >/dev/null
+  sleep 0.3
+  gdbus call --session --dest org.kde.KWin --object-path /Scripting --method org.kde.kwin.Scripting.unloadScript "$tag" >/dev/null
+  rm -f "$js"
+  journalctl --user --since "-10 s" --no-pager 2>/dev/null | grep -o "$tag .*" | tail -1 | cut -d" " -f2
+}
+
+# active_window: caption of the focused window.
+active_window() {
+  local js id tag="TETHERACT$$"
+  js=$(mktemp --suffix=.js)
+  echo "console.warn(\"$tag \" + (workspace.activeWindow ? workspace.activeWindow.caption : \"none\"));" >"$js"
+  id=$(gdbus call --session --dest org.kde.KWin --object-path /Scripting \
+        --method org.kde.kwin.Scripting.loadScript "$js" "$tag" | grep -o '[0-9]\+')
+  gdbus call --session --dest org.kde.KWin --object-path "/Scripting/Script$id" --method org.kde.kwin.Script.run >/dev/null
+  sleep 0.3
+  gdbus call --session --dest org.kde.KWin --object-path /Scripting --method org.kde.kwin.Scripting.unloadScript "$tag" >/dev/null
+  rm -f "$js"
+  journalctl --user --since "-10 s" --no-pager 2>/dev/null | grep -o "$tag .*" | tail -1 | cut -d" " -f2-
+}

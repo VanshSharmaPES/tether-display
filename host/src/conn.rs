@@ -26,6 +26,22 @@ impl Conn {
         };
     }
 
+    /// A dropped cable must never hang the session: if the iPad sends nothing
+    /// (it pings 5x/s) or a write can't make progress for this long, the
+    /// session ends and the virtual monitor is removed.
+    pub fn set_timeouts(&self, t: std::time::Duration) -> io::Result<()> {
+        match self {
+            Conn::Tcp(s) => {
+                s.set_read_timeout(Some(t))?;
+                s.set_write_timeout(Some(t))
+            }
+            Conn::Usb(s) => {
+                s.set_read_timeout(Some(t))?;
+                s.set_write_timeout(Some(t))
+            }
+        }
+    }
+
     /// TCP_NODELAY where it applies (usbmuxd does its own packetizing for the
     /// USB leg; the Unix socket to it has no Nagle).
     pub fn set_nodelay(&self) -> io::Result<()> {

@@ -35,6 +35,10 @@ struct Opts {
     seconds: Option<u64>,
     window: Option<(u32, u32)>,
     sink: String,
+    /// Test input mapping: hover the pen (no click) at this normalized point.
+    fake_pen: Option<(f64, f64)>,
+    /// Test input mapping: one finger tap (or pen tap with --fake-tap-pen) at this point.
+    fake_tap: Option<(f64, f64, bool)>,
 }
 
 #[derive(Clone, Copy)]
@@ -134,6 +138,55 @@ fn session(sock: TcpStream, opts: &Opts) -> String {
 
     // Clock sync pings: fast at first to converge, then 5 per second.
     // Stats: once per second, printed locally and sent to the host's log.
+    if let Some((fx, fy)) = opts.fake_pen {
+        let (w, s) = (writer.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let pen = |in_range| tether_proto::Pen {
+                touching: false,
+                in_range,
+                x: (fx * 65535.0) as u16,
+                y: (fy * 65535.0) as u16,
+                ..Default::default()
+            };
+            std::thread::sleep(Duration::from_millis(1500)); // let KWin map the device first
+            eprintln!("[recv] fake pen hovering at {fx},{fy}");
+            for _ in 0..40 {
+                if s.load(Ordering::SeqCst) {
+                    return;
+                }
+                let _ = w.lock().unwrap().write_all(&Msg::Pen(pen(true)).encode());
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let _ = w.lock().unwrap().write_all(&Msg::Pen(pen(false)).encode());
+        });
+    }
+
+    if let Some((fx, fy, pen)) = opts.fake_tap {
+        let w = writer.clone();
+        std::thread::spawn(move || {
+            let (x, y) = ((fx * 65535.0) as u16, (fy * 65535.0) as u16);
+            let delay = std::env::var("TETHER_FAKE_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2000);
+            std::thread::sleep(Duration::from_millis(delay)); // let KWin map the device first
+            eprintln!("[recv] fake {} tap at {fx},{fy}", if pen { "pen" } else { "finger" });
+            let send = |m: Msg| {
+                let _ = w.lock().unwrap().write_all(&m.encode());
+            };
+            if pen {
+                let p = |touching, in_range| tether_proto::Pen { touching, in_range, x, y, pressure: 30000, ..Default::default() };
+                send(Msg::Pen(p(false, true)));
+                std::thread::sleep(Duration::from_millis(30));
+                send(Msg::Pen(p(true, true)));
+                std::thread::sleep(Duration::from_millis(60));
+                send(Msg::Pen(p(false, true)));
+                send(Msg::Pen(p(false, false)));
+            } else {
+                send(Msg::Touch(vec![tether_proto::TouchPoint { slot: 0, down: true, x, y }]));
+                std::thread::sleep(Duration::from_millis(60));
+                send(Msg::Touch(vec![tether_proto::TouchPoint { slot: 0, down: false, x, y }]));
+            }
+        });
+    }
+
     let (w, s, c) = (writer.clone(), stop.clone(), ctx.clone());
     let ticker = std::thread::spawn(move || {
         let mut n = 0u32;
@@ -356,6 +409,8 @@ fn parse() -> Result<Opts, String> {
         seconds: None,
         window: None,
         sink: "waylandsink".into(), // ~27 ms less display lag than autovideosink (measured)
+        fake_pen: None,
+        fake_tap: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -371,6 +426,17 @@ fn parse() -> Result<Opts, String> {
                 }
             }
             "--sink" => o.sink = it.next().ok_or("--sink needs an element name")?,
+            "--fake-tap" | "--fake-tap-pen" => {
+                let pen = a == "--fake-tap-pen";
+                let v = it.next().ok_or("--fake-tap needs X,Y (0..1)")?;
+                let (x, y) = v.split_once(',').ok_or("--fake-tap X,Y")?;
+                o.fake_tap = Some((x.parse().map_err(|_| "bad x")?, y.parse().map_err(|_| "bad y")?, pen));
+            }
+            "--fake-pen" => {
+                let v = it.next().ok_or("--fake-pen needs X,Y (0..1)")?;
+                let (x, y) = v.split_once(',').ok_or("--fake-pen X,Y")?;
+                o.fake_pen = Some((x.parse().map_err(|_| "bad x")?, y.parse().map_err(|_| "bad y")?));
+            }
             "--window" => {
                 let v = it.next().ok_or("--window needs WxH")?;
                 let (w, h) = v.split_once('x').ok_or("--window WxH")?;
